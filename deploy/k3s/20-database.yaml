@@ -1,0 +1,77 @@
+# MariaDB : même version et mêmes noms qu'avec Docker Compose (hôte « database », base et
+# utilisateur « pomodoro »), donc le DATABASE_URL de .env.local reste valable tel quel.
+# Mots de passe : secret « pomodoro-database » (créé par secrets.sh, jamais dans git).
+apiVersion: v1
+kind: Service
+metadata:
+  name: database
+  namespace: pomodoro
+spec:
+  clusterIP: None
+  selector: { app: database }
+  ports:
+    - { name: mysql, port: 3306 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: database
+  namespace: pomodoro
+spec:
+  serviceName: database
+  replicas: 1
+  selector:
+    matchLabels: { app: database }
+  template:
+    metadata:
+      labels: { app: database }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 999 # utilisateur mysql de l'image
+        runAsGroup: 999
+        fsGroup: 999
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mariadb
+          image: mariadb:11.4
+          env:
+            - { name: MYSQL_DATABASE, value: pomodoro }
+            - { name: MYSQL_USER, value: pomodoro }
+            - { name: MARIADB_AUTO_UPGRADE, value: "1" }
+          envFrom:
+            - secretRef: { name: pomodoro-database }
+          ports:
+            - { name: mysql, containerPort: 3306 }
+          readinessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: donnees, mountPath: /var/lib/mysql }
+            - { name: tmp, mountPath: /tmp }
+            - { name: run, mountPath: /run/mysqld }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: run, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata:
+        name: donnees
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources:
+          requests: { storage: 2Gi }

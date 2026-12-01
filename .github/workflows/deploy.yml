@@ -36,17 +36,9 @@ jobs:
             git fetch --quiet origin main
             git reset --hard origin/main
 
-            docker compose pull database
-            docker compose build --pull php
-            # L'entrypoint lance les migrations Doctrine puis le cache:warmup
-            docker compose up -d --remove-orphans
-
-            for i in $(seq 1 30); do
-              status=$(docker inspect -f '{{.State.Health.Status}}' pomodoro_php 2>/dev/null || true)
-              [ "$status" = "healthy" ] && break
-              sleep 5
-            done
-            docker compose ps
-            [ "$status" = "healthy" ] || { docker logs --tail 50 pomodoro_php; exit 1; }
+            # Construit l'image (--pull), l'importe dans k3s, applique les manifestes
+            # et attend que la nouvelle version réponde (voir deploy/k3s/README.md).
+            # L'entrypoint lance les migrations Doctrine puis le cache:warmup.
+            deploy/k3s/deployer.sh
 
             docker image prune -f

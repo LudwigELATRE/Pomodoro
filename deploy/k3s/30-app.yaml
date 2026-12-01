@@ -1,0 +1,70 @@
+# Application Symfony (image construite sur le VPS et importée dans k3s par deployer.sh).
+# Configuration : secret « pomodoro-env » (= .env.local) et clés JWT « pomodoro-jwt ».
+apiVersion: v1
+kind: Service
+metadata:
+  name: pomodoro
+  namespace: pomodoro
+spec:
+  # IP fixe : c'est elle que vise la règle du tunnel cloudflared (plage 10.43.200.x, comme Stock Péyi)
+  clusterIP: 10.43.200.20
+  selector: { app: pomodoro }
+  ports:
+    - { name: http, port: 80, targetPort: 80 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pomodoro
+  namespace: pomodoro
+spec:
+  replicas: 1
+  # Recreate : l'entrypoint lance les migrations, jamais deux versions en même temps sur la base
+  strategy: { type: Recreate }
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app: pomodoro }
+  template:
+    metadata:
+      labels: { app: pomodoro }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: php
+          image: pomodoro-php:a-remplacer # remplacé par deployer.sh (tag = commit)
+          imagePullPolicy: Never
+          envFrom:
+            - secretRef: { name: pomodoro-env }
+          ports:
+            - { name: http, containerPort: 80 }
+          startupProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+            failureThreshold: 36 # 3 minutes pour migrations + cache:warmup
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            # Apache démarre en root (port 80, puis ses processus passent en www-data)
+            # et l'entrypoint change les propriétaires : on ne garde que ces droits-là.
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, NET_BIND_SERVICE]
+          volumeMounts:
+            - { name: jwt, mountPath: /run/jwt, readOnly: true }
+      volumes:
+        - name: jwt
+          secret:
+            secretName: pomodoro-jwt
+            defaultMode: 0400

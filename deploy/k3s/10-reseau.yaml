@@ -1,0 +1,95 @@
+# Réseau : tout est refusé par défaut, puis chaque flux nécessaire est ouvert explicitement.
+#
+#   tunnel cloudflared (hôte) --80--> app --3306--> database
+#                                      \--443--> internet (connexion Google)
+#   app, database --53--> DNS du cluster
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tout-refuser
+  namespace: pomodoro
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+  namespace: pomodoro
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# Entrée de l'app : uniquement depuis l'hôte (le conteneur cloudflared-tunnel tourne en réseau hôte
+# et arrive par la passerelle du réseau des pods, 10.42.0.1)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-entree
+  namespace: pomodoro
+spec:
+  podSelector:
+    matchLabels: { app: pomodoro }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 10.42.0.1/32 }
+      ports:
+        - { protocol: TCP, port: 80 }
+---
+# Sortie de l'app : la base, et le HTTPS public (connexion Google), jamais les réseaux privés
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-sortie
+  namespace: pomodoro
+spec:
+  podSelector:
+    matchLabels: { app: pomodoro }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: database }
+      ports:
+        - { protocol: TCP, port: 3306 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - { protocol: TCP, port: 443 }
+---
+# Base : joignable uniquement par l'app, et sans aucune sortie (hors DNS)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-entree
+  namespace: pomodoro
+spec:
+  podSelector:
+    matchLabels: { app: database }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: pomodoro }
+      ports:
+        - { protocol: TCP, port: 3306 }
