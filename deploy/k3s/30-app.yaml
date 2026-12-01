@@ -1,4 +1,4 @@
-# Application Symfony (image construite sur le VPS et importée dans k3s par deployer.sh).
+# Application Symfony servie par FrankenPHP (image construite sur le VPS et importée dans k3s par deployer.sh).
 # Configuration : secret « pomodoro-env » (= .env.local) et clés JWT « pomodoro-jwt ».
 apiVersion: v1
 kind: Service
@@ -10,7 +10,7 @@ spec:
   clusterIP: 10.43.200.20
   selector: { app: pomodoro }
   ports:
-    - { name: http, port: 80, targetPort: 80 }
+    - { name: http, port: 80, targetPort: 8080 }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -31,6 +31,10 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
+        runAsUser: 82 # www-data de l'image Alpine
+        runAsGroup: 82
+        fsGroup: 82 # rend les clés JWT lisibles par www-data
+        runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: php
@@ -39,7 +43,7 @@ spec:
           envFrom:
             - secretRef: { name: pomodoro-env }
           ports:
-            - { name: http, containerPort: 80 }
+            - { name: http, containerPort: 8080 }
           startupProbe:
             httpGet: { path: /, port: http }
             periodSeconds: 5
@@ -56,15 +60,21 @@ spec:
             limits: { cpu: "1", memory: 384Mi }
           securityContext:
             allowPrivilegeEscalation: false
-            # Apache démarre en root (port 80, puis ses processus passent en www-data)
-            # et l'entrypoint change les propriétaires : on ne garde que ces droits-là.
-            capabilities:
-              drop: [ALL]
-              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, NET_BIND_SERVICE]
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: jwt, mountPath: /run/jwt, readOnly: true }
+            - { name: jwt, mountPath: /app/config/jwt, readOnly: true }
+            # Seuls endroits inscriptibles : cache/journaux Symfony, état de Caddy, fichiers temporaires
+            - { name: var, mountPath: /app/var }
+            - { name: caddy-data, mountPath: /data/caddy }
+            - { name: caddy-config, mountPath: /config/caddy }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: jwt
           secret:
             secretName: pomodoro-jwt
-            defaultMode: 0400
+            defaultMode: 0440
+        - { name: var, emptyDir: { sizeLimit: 256Mi } }
+        - { name: caddy-data, emptyDir: { sizeLimit: 16Mi } }
+        - { name: caddy-config, emptyDir: { sizeLimit: 16Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }

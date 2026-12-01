@@ -1,13 +1,13 @@
 # Un namespace par projet : tout ce qui concerne Pomodoro vit ici et nulle part ailleurs.
-# Pod Security : « baseline » est imposé (l'image php:apache démarre en root puis passe en www-data),
-# « restricted » est seulement signalé pour voir ce qui reste à durcir.
+# Pod Security « restricted » imposé : aucun conteneur root, aucune capacité Linux,
+# pas d'élévation de privilèges.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: pomodoro
   labels:
     projet: pomodoro
-    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: latest
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted

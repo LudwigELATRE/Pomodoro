@@ -37,9 +37,10 @@ services:
         condition: service_healthy
     ports:
       # Uniquement en local : exposé publiquement via le tunnel cloudflared (pomodoro.elydris.fr)
-      - "127.0.0.1:8001:80"
+      - "127.0.0.1:8001:8080"
     volumes:
-      - ./config/jwt:/run/jwt:ro
+      # Clés JWT lisibles par www-data (uid 82 dans l'image) : chmod 644 config/jwt/*.pem en local
+      - ./config/jwt:/app/config/jwt:ro
 
 volumes:
   database_data:

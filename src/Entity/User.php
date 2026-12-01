@@ -103,6 +103,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         return $this;
     }
 
+    // Aucune donnée sensible temporaire sur l'utilisateur : méthode vide, marquée comme
+    // dépréciée comme le demande Symfony 7.3 (elle disparaîtra de UserInterface en 8.0)
+    #[\Deprecated]
     public function eraseCredentials(): void
     {
         // If you store any temporary, sensitive data on the user, clear it here
