@@ -7,10 +7,10 @@ C'est le **modèle** pour migrer les autres projets de Docker Compose vers k3s.
 
 | Fichier | Contenu |
 | --- | --- |
-| `00-namespace.yaml` | Namespace, Pod Security (`baseline` imposé, `restricted` signalé), quota et valeurs par défaut des ressources |
+| `00-namespace.yaml` | Namespace, Pod Security `restricted` imposé, quota et valeurs par défaut des ressources |
 | `10-reseau.yaml` | NetworkPolicy : tout refusé, puis tunnel → app :80, app → base :3306, app → HTTPS public, DNS |
 | `20-database.yaml` | MariaDB 11.4 (StatefulSet, volume `local-path` de 2 Go), service `database` |
-| `30-app.yaml` | Symfony / Apache (Deployment `Recreate`), service sur l'IP fixe `10.43.200.20` |
+| `30-app.yaml` | Symfony / FrankenPHP en www-data, port 8080, système de fichiers en lecture seule (Deployment `Recreate`), service sur l'IP fixe `10.43.200.20` |
 | `secrets.sh` | Crée les secrets à partir de `.env.local`, `.env.docker` et `config/jwt/*.pem` (hors git) |
 | `deployer.sh` | Construit l'image, l'importe dans k3s (tag = commit + date), applique les manifestes, attend que ça réponde |
 
@@ -69,6 +69,3 @@ remettre la règle du tunnel sur `localhost:8001` et `docker compose start`.
 
 - **Sauvegardes** : Pomodoro n'en a pas (ni avant ni après la migration). Les volumes `local-path`
   sont dans `/var/lib/rancher/k3s/storage/`. Prévoir un `mariadb-dump` quotidien comme pour TTV et elydris-api.
-- **Durcissement** : l'image `php:apache` démarre en root (port 80, `su` vers www-data dans l'entrypoint),
-  d'où le niveau `baseline` et quelques capacités Linux gardées. Passer Apache sur le port 8080 en
-  utilisateur www-data permettrait le niveau `restricted`.
