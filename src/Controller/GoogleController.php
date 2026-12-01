@@ -9,6 +9,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use KnpU\OAuth2ClientBundle\Client\ClientRegistry;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,7 +21,10 @@ class GoogleController extends AbstractController
     public function __construct(
         private EntityManagerInterface $entityManager,
         private UserRepository $userRepository,
-        private JWTTokenManagerInterface $jwtManager
+        private JWTTokenManagerInterface $jwtManager,
+        // Lu par Symfony (%env()%) : $_ENV est vide sous FrankenPHP avec le php.ini de production
+        #[Autowire(env: 'FRONTEND_URL')]
+        private string $frontendUrl,
     ) {}
 
     #[Route('/connect/google', name: 'connect_google_start')]
@@ -72,9 +76,7 @@ class GoogleController extends AbstractController
             $token = $this->jwtManager->create($user);
 
             // Redirect to frontend with token
-            $frontendUrl = $_ENV['FRONTEND_URL'] ?? 'http://localhost:5173';
-
-            return $this->redirect($frontendUrl . '/auth/callback?token=' . $token);
+            return $this->redirect(rtrim($this->frontendUrl, '/') . '/auth/callback?token=' . $token);
 
         } catch (\Exception $e) {
             return $this->json(['error' => 'Google authentication failed: ' . $e->getMessage()], 500);
