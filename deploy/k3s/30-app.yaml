@@ -1,0 +1,80 @@
+# Application Symfony servie par FrankenPHP (image construite sur le VPS et importée dans k3s par deployer.sh).
+# Configuration : secret « pomodoro-env » (= .env.local) et clés JWT « pomodoro-jwt ».
+apiVersion: v1
+kind: Service
+metadata:
+  name: pomodoro
+  namespace: pomodoro
+spec:
+  # IP fixe : c'est elle que vise la règle du tunnel cloudflared (plage 10.43.200.x, comme Stock Péyi)
+  clusterIP: 10.43.200.20
+  selector: { app: pomodoro }
+  ports:
+    - { name: http, port: 80, targetPort: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pomodoro
+  namespace: pomodoro
+spec:
+  replicas: 1
+  # Recreate : l'entrypoint lance les migrations, jamais deux versions en même temps sur la base
+  strategy: { type: Recreate }
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: { app: pomodoro }
+  template:
+    metadata:
+      labels: { app: pomodoro }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 82 # www-data de l'image Alpine
+        runAsGroup: 82
+        fsGroup: 82 # rend les clés JWT lisibles par www-data
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: php
+          image: pomodoro-php:a-remplacer # remplacé par deployer.sh (tag = commit)
+          imagePullPolicy: Never
+          envFrom:
+            - secretRef: { name: pomodoro-env }
+          ports:
+            - { name: http, containerPort: 8080 }
+          startupProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+            failureThreshold: 36 # 3 minutes pour migrations + cache:warmup
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: jwt, mountPath: /app/config/jwt, readOnly: true }
+            # Seuls endroits inscriptibles : cache/journaux Symfony, état de Caddy, fichiers temporaires
+            - { name: var, mountPath: /app/var }
+            - { name: caddy-data, mountPath: /data/caddy }
+            - { name: caddy-config, mountPath: /config/caddy }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: jwt
+          secret:
+            secretName: pomodoro-jwt
+            defaultMode: 0440
+        - { name: var, emptyDir: { sizeLimit: 256Mi } }
+        - { name: caddy-data, emptyDir: { sizeLimit: 16Mi } }
+        - { name: caddy-config, emptyDir: { sizeLimit: 16Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }

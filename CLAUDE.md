@@ -73,7 +73,7 @@ make deploy-check      # Verify deployment readiness
 
 ## Deployment
 
-Automated via GitHub Actions (`.github/workflows/deploy.yml`) on push to `main`:
-- Builds PHP dependencies and frontend assets
-- Deploys via FTP to O2switch
-- Runs migrations and cache warmup via SSH
+Runs in the k3s cluster of the VPS, namespace `pomodoro` (manifests and scripts in `deploy/k3s/`, see its README).
+`.github/workflows/deploy.yml` (push to `main`, nightly at 07:00 UTC) connects over SSH, resets the server clone to `origin/main` and runs `deploy/k3s/deployer.sh`: build with `--pull`, import into k3s, apply, wait for the rollout. The entrypoint runs the Doctrine migrations and the cache warmup.
+
+The repository is public: never commit secrets (`.env.local`, `.env.docker`, `config/jwt/*.pem` stay on the server) nor the VPS public IP.
