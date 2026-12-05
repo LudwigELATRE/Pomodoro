@@ -27,8 +27,11 @@ if ! k -n pomodoro rollout status deployment/pomodoro --timeout=5m; then
   exit 1
 fi
 
-# Ménage : on garde les 3 dernières images Pomodoro dans k3s (retour arrière possible)
-sudo k3s ctr -n k8s.io images ls -q | grep '^docker.io/library/pomodoro-php:k3s-' | sort | head -n -3 |
+# Ménage : on garde les 3 dernières images Pomodoro dans k3s (retour arrière possible).
+# Le tri se fait sur la date en fin de tag (k3s-<commit>-<AAAAMMJJHHMM>), pas sur le commit,
+# et l'image qui vient d'être déployée n'est jamais supprimée.
+sudo k3s ctr -n k8s.io images ls -q | grep '^docker.io/library/pomodoro-php:k3s-' |
+  grep -vxF "docker.io/library/$IMAGE" | awk -F- '{print $NF, $0}' | sort | cut -d' ' -f2 | head -n -2 |
   xargs -r sudo k3s ctr -n k8s.io images rm >/dev/null
 
 echo "Déployé : $IMAGE"
